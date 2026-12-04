@@ -1,0 +1,423 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[section]{placeins}  % keep each section's figures inside that section
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage[font=small]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\setlist[itemize]{itemsep=2pt, topsep=4pt}
+
+% Let large screenshots share pages with text instead of sitting alone on a page
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% ---------------------------------------------------------------------
+% Title block (same layout as Project Update 1)
+% ---------------------------------------------------------------------
+\noindent
+\begin{minipage}[t]{0.65\textwidth}
+\textbf{Stevens Institute of Technology}\\
+\textbf{FE 513: Financial Lab: Database Design}
+\end{minipage}%
+\begin{minipage}[t]{0.35\textwidth}
+\raggedleft
+\textbf{Project Update 2}\\
+Team Savepoint
+\end{minipage}
+
+\vspace{4pt}
+\noindent\rule{\textwidth}{0.4pt}
+
+\vspace{2pt}
+\noindent\textbf{Project:} PortfolioDesk: A PostgreSQL Database for Portfolio Monitoring and
+Performance Reporting in a Financial Analysis Department
+
+\vspace{6pt}
+\noindent\textbf{Team Members:} Apurva Rajuriya, Bhavesh Bholanath Maurya, Dhanshree Patil,
+Rohan Mohankumar, Viraj Vilas Tapkir
+
+% ---------------------------------------------------------------------
+\section{Progress Summary}
+% ---------------------------------------------------------------------
+
+Since Update 1 we have loaded two years of real daily prices for all 31 securities, generated a
+reproducible set of simulated employees, clients, portfolios and trades, implemented the trigger
+that keeps \texttt{holdings} in sync with \texttt{trades}, and written data-validation queries.
+The schema from Update 1 was used unchanged. The whole database can be rebuilt from an empty
+PostgreSQL~16 instance with a single script (\texttt{run\_all.sh}, about 25 seconds), and all five
+validation checks pass. Table~\ref{tab:counts} shows the final row counts.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrl}
+\toprule
+\textbf{Table} & \textbf{Rows} & \textbf{Contents} \\
+\midrule
+\texttt{sectors}      & 6      & GICS sectors \\
+\texttt{securities}   & 31     & 30 stocks (5 per sector) + SPY \\
+\texttt{daily\_prices}& 15,500 & 500 trading days $\times$ 31 securities \\
+\texttt{stg\_prices}  & 15,500 & raw yfinance download (text) \\
+\texttt{employees}    & 5      & 2 portfolio managers, 3 analysts \\
+\texttt{clients}      & 5      & 2 conservative, 2 moderate, 1 aggressive \\
+\texttt{portfolios}   & 8      & GROWTH, VALUE, INCOME and BALANCED strategies \\
+\texttt{trades}       & 300    & 241 buys, 59 sells \\
+\texttt{holdings}     & 116    & 101 open positions, 15 fully sold (quantity 0) \\
+\bottomrule
+\end{tabular}
+\caption{Final row counts after a full rebuild (see Figure~\ref{fig:counts}).}
+\label{tab:counts}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Build Pipeline}
+% ---------------------------------------------------------------------
+
+All work is kept as numbered SQL files and Python scripts, and \texttt{run\_all.sh} runs them in
+order. Every script is safe to re-run: inserts use \texttt{ON CONFLICT DO NOTHING}, the simulation
+empties its tables first, and the trigger is created with \texttt{CREATE OR REPLACE}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{clL}
+\toprule
+\textbf{Step} & \textbf{File} & \textbf{Purpose} \\
+\midrule
+1 & \texttt{sql/01\_schema.sql}           & Drops and recreates the schema and all tables (Update 1 schema) \\
+2 & \texttt{sql/02\_reference\_data.sql}  & Inserts 6 sectors, 30 stocks and SPY \\
+3 & \texttt{python/load\_prices.py}       & Downloads prices with yfinance and bulk-loads them into \texttt{stg\_prices} \\
+  & \texttt{sql/03\_transform\_prices.sql}& Cleans and casts \texttt{stg\_prices} into \texttt{daily\_prices} in SQL \\
+4 & \texttt{sql/04\_holdings\_trigger.sql}& Creates the holdings trigger and runs its tests inside a rolled-back transaction \\
+5 & \texttt{python/simulate\_trades.py}   & Creates employees, clients, portfolios and trades; the trigger fills \texttt{holdings} \\
+6 & \texttt{sql/05\_validation.sql}       & Runs five data checks and prints a PASS/FAIL scoreboard \\
+\bottomrule
+\end{tabularx}
+\caption{Build order. A shared helper (\texttt{python/db.py}) reads the connection settings from a
+local \texttt{.env} file, which is never committed.}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Market Data Loading}
+% ---------------------------------------------------------------------
+
+\subsection{Securities and Download}
+
+The universe is the 30 stocks planned in Update 1, five in each of six GICS sectors, plus SPY as
+the benchmark. SPY is stored as an \texttt{ETF} with no sector, which the \texttt{securities}
+CHECK constraint allows.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{ll}
+\toprule
+\textbf{Sector} & \textbf{Tickers} \\
+\midrule
+Information Technology  & AAPL, MSFT, NVDA, ORCL, CSCO \\
+Financials              & JPM, BAC, GS, MS, WFC \\
+Health Care             & JNJ, UNH, PFE, MRK, ABBV \\
+Consumer Discretionary  & AMZN, TSLA, HD, MCD, NKE \\
+Energy                  & XOM, CVX, COP, SLB, EOG \\
+Industrials             & CAT, BA, HON, UPS, GE \\
+(none, benchmark ETF)   & SPY \\
+\bottomrule
+\end{tabular}
+\caption{Securities loaded into \texttt{securities}.}
+\end{table}
+
+Prices are downloaded with \texttt{yfinance} using \texttt{auto\_adjust=False}, so both the raw
+Close and the dividend-adjusted Adj Close are returned. We use a \emph{fixed} window,
+1~November~2024 to 31~October~2026, rather than ``the last two years from today''. A rolling
+window would give each team member different trading days, and therefore different simulated
+trades.
+
+\subsection{Staging and SQL Transform}
+
+The Python loader does no cleaning. It empties \texttt{stg\_prices} and inserts the raw values as
+text in one bulk \texttt{execute\_values} call (15,500 rows). All cleaning and type casting are then
+done in SQL by \texttt{03\_transform\_prices.sql} (Figure~\ref{fig:transform}):
+
+\begin{enumerate}[itemsep=2pt, topsep=4pt]
+  \item \textbf{Match tickers:} trim each ticker and convert it to uppercase, then join it to
+        \texttt{securities} to get its \texttt{security\_id}. Unknown tickers are dropped by the join.
+  \item \textbf{Cast types:} text to \texttt{DATE}, \texttt{NUMERIC} (rounded to 4 decimals) and
+        \texttt{BIGINT}. Volume is cast through \texttt{NUMERIC} first because yfinance may send it
+        as \texttt{\textquotesingle 65276700.0\textquotesingle}.
+  \item \textbf{Reject bad prices:} skip rows with a null, \texttt{NaN}, zero or negative close or
+        adjusted close. \texttt{NaN} is excluded explicitly because PostgreSQL sorts
+        \texttt{NaN} above every number, so \texttt{> 0} alone would accept it.
+  \item \textbf{Insert without duplicates:}
+        \texttt{INSERT \ldots\ ON CONFLICT (security\_id, price\_date) DO NOTHING}.
+\end{enumerate}
+
+In the SQL file, Step~2 appears above Step~1 because SQL requires the inner \texttt{SELECT}
+(the casts) to be written before the outer \texttt{JOIN}. Every security has prices for all 500
+trading days (Figure~\ref{fig:pricecount}), and running the loader a second time inserts 0 rows.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/ss2.png}
+\caption{The SQL transform from \texttt{stg\_prices} to \texttt{daily\_prices}, in the pgAdmin Query Tool.}
+\label{fig:transform}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/ss3.png}
+\caption{Validation Check 1: every ticker has 500 price rows, the same as SPY.}
+\label{fig:pricecount}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Simulated Clients, Portfolios and Trades}
+% ---------------------------------------------------------------------
+
+\texttt{simulate\_trades.py} creates two portfolio managers, three analysts, five clients and
+eight portfolios. Every portfolio is benchmarked against SPY. A fixed random seed (513) means every
+team member gets identical data; we confirmed this by comparing an MD5 checksum of the
+\texttt{trades} table across separate runs, including runs with freshly downloaded prices.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llllrcr}
+\toprule
+\textbf{Portfolio} & \textbf{Client} & \textbf{Risk} & \textbf{Strategy} &
+\textbf{Initial cash} & \textbf{Buys/Sells} & \textbf{Ending cash} \\
+\midrule
+Income Core          & Harbor Point Trust        & C & INCOME   & 1,500,000 & 36 / 6  & 147,632.80 \\
+Balanced Reserve     & Harbor Point Trust        & C & BALANCED &   750,000 & 32 / 6  &  42,727.77 \\
+Balanced Growth      & Elena Marsh               & M & BALANCED &   400,000 & 28 / 7  &  34,448.27 \\
+Value Select         & Elena Marsh               & M & VALUE    &   250,000 & 31 / 9  &  95,651.72 \\
+Tech Growth          & Redwood Ventures LLC      & A & GROWTH   & 1,000,000 & 29 / 7  &  78,213.67 \\
+Opportunistic Growth & Redwood Ventures LLC      & A & GROWTH   &   600,000 & 27 / 10 & 280,420.04 \\
+Core Value           & Daniel Okafor             & M & VALUE    &   350,000 & 27 / 7  & 142,110.76 \\
+Endowment Income     & St.\ Brendan Endowment    & C & INCOME   & 2,000,000 & 31 / 7  & 554,835.61 \\
+\midrule
+\textbf{Total}       &                           &   &          &           & \textbf{241 / 59} & \\
+\bottomrule
+\end{tabular}
+\caption{Simulated portfolios (risk profile: C = conservative, M = moderate, A = aggressive).
+Cash amounts in USD.}
+\label{tab:portfolios}
+\end{table}
+
+Each strategy trades its own list of stocks (for example, GROWTH trades mainly technology and
+consumer names, INCOME trades dividend payers, and BALANCED may trade any stock). To keep the trades
+realistic, the script follows these rules:
+
+\begin{itemize}
+  \item \textbf{Real prices:} every trade is on a date that exists in \texttt{daily\_prices} for
+        that security, at that day's \texttt{close\_price}.
+  \item \textbf{Buys first, sells later:} there are no sells in the first 30\% of a portfolio's
+        trades; after that the probability of a sell rises from 10\% to 50\%.
+  \item \textbf{No overspending:} cash is tracked in Python starting from \texttt{initial\_cash};
+        each buy targets 2--6\% of the initial cash and is capped by the cash available.
+  \item \textbf{No overselling:} a sell is for 25\%, 50\% or 100\% of a position the portfolio
+        actually holds.
+  \item \textbf{Fees and entry:} each trade has a flat fee between \$1 and \$5, and
+        \texttt{entered\_by} is always an analyst.
+  \item \textbf{Trigger-driven holdings:} trades are inserted in date order and the script never
+        writes to \texttt{holdings}; the trigger maintains it.
+\end{itemize}
+
+Figure~\ref{fig:trades} shows the first 20 buys next to the first 20 sells. The first sell
+(trade 105) occurs in August 2025, almost ten months after the first buy.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/ss6.png}
+\caption{Sample trades: the earliest 20 buys (left) and the earliest 20 sells (right).}
+\label{fig:trades}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Holdings Trigger}
+% ---------------------------------------------------------------------
+
+The PL/pgSQL function \texttt{trg\_update\_holdings()} is attached to \texttt{trades} as an
+\texttt{AFTER INSERT \ldots\ FOR EACH ROW} trigger named \texttt{trades\_update\_holdings}
+(Figure~\ref{fig:tree}). For each new trade it updates the matching
+(\texttt{portfolio\_id}, \texttt{security\_id}) row in \texttt{holdings}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[height=0.45\textheight]{figures/ss1.png}
+\caption{pgAdmin Object Explorer: the nine tables, the trigger \texttt{trades\_update\_holdings}
+on \texttt{trades}, and the trigger function \texttt{trg\_update\_holdings()}.}
+\label{fig:tree}
+\end{figure}
+
+\paragraph{BUY.} The function upserts into \texttt{holdings}
+(\texttt{INSERT \ldots\ ON CONFLICT DO UPDATE}). A new position starts with
+\texttt{avg\_cost} equal to the trade price. For an existing position, with old quantity $q_0$,
+old average cost $c_0$, and a purchase of $q$ shares at price $p$:
+\[
+  q_1 = q_0 + q, \qquad c_1 = \frac{q_0\,c_0 + q\,p}{q_1}.
+\]
+
+\paragraph{SELL.} The function first reads the current quantity with
+\texttt{SELECT \ldots\ FOR UPDATE}, which locks the row so that two simultaneous sells cannot both
+pass the check. If there is no position, or the quantity sold is larger than the quantity held, it
+raises an exception. Because the trigger runs inside the same statement as the \texttt{INSERT}, the
+exception rolls back the trade itself. Otherwise the quantity is reduced and \texttt{avg\_cost} is
+left unchanged, since selling does not change the cost of the shares that remain.
+
+\paragraph{Design choices.}
+\begin{itemize}
+  \item \texttt{last\_updated} is set to the trade date on every buy and sell.
+  \item A position sold down to zero keeps its row with quantity 0 (allowed by the
+        \texttt{CHECK (quantity >= 0)} constraint). This explains the 15 zero-quantity rows in
+        Table~\ref{tab:counts}.
+  \item Fees are recorded on the trade and included in the cash calculation, but not in
+        \texttt{avg\_cost}.
+  \item Only inserts are handled: \texttt{trades} is treated as an append-only ledger, so
+        updating or deleting a trade does not change \texttt{holdings}.
+\end{itemize}
+
+\paragraph{Tests.} The bottom of \texttt{04\_holdings\_trigger.sql} runs four tests inside
+\texttt{BEGIN \ldots\ ROLLBACK}, so the database is left unchanged. All four pass
+(Figures~\ref{fig:trigger1} and~\ref{fig:trigger2}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{llll}
+\toprule
+\textbf{Test} & \textbf{Trade} & \textbf{Expected} & \textbf{Result} \\
+\midrule
+1. New position   & BUY 100 @ 200  & 100 @ 200.00                  & 100 @ 200.00 \\
+2. Average cost   & BUY 50 @ 230   & 150 @ 210.00                  & 150 @ 210.00 \\
+3. Partial sell   & SELL 30 @ 250  & 120 @ 210.00 (cost unchanged) & 120 @ 210.00 \\
+4. Oversell       & SELL 500 @ 250 & rejected, trade rolled back   & rejected; 3 trades remain \\
+\bottomrule
+\end{tabular}
+\caption{Trigger test results (quantity @ average cost). In Test 2 the new average cost is
+$(100 \cdot 200 + 50 \cdot 230) / 150 = 210$.}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/ss4.png}
+\caption{Holdings trigger, part 1: the BUY branch with the weighted-average cost update.}
+\label{fig:trigger1}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/ss5.png}
+\caption{Holdings trigger, part 2: the SELL branch, the \texttt{CREATE TRIGGER} statement, and the
+oversell test being rejected (Messages panel).}
+\label{fig:trigger2}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Data Validation}
+% ---------------------------------------------------------------------
+
+\texttt{05\_validation.sql} contains five read-only checks. Each one first lists its problem rows
+(which should be empty), and a final query summarizes them as PASS or FAIL
+(Figure~\ref{fig:scoreboard}).
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{lLc}
+\toprule
+\textbf{Check} & \textbf{Method} & \textbf{Result} \\
+\midrule
+1. Price coverage    & Count price rows per ticker and flag any ticker with fewer than 95\% of SPY's rows. & PASS \\
+2. Duplicate / missing dates & Duplicates are searched for in \texttt{stg\_prices}, since the primary key already prevents them in \texttt{daily\_prices}. Missing dates are found by comparing each ticker with SPY's trading calendar. & PASS \\
+3. Trade prices      & Every trade's price must equal \texttt{close\_price} on its trade date; a \texttt{LEFT JOIN} also catches trades on days with no price. & PASS \\
+4. Holdings vs.\ trades & Recompute each position as $\sum$ BUY quantity $-$ $\sum$ SELL quantity and compare it with \texttt{holdings} using a \texttt{FULL OUTER JOIN}, so rows missing on either side are found. & PASS \\
+5. Cash never negative & Running balance $\text{initial\_cash} - \text{buys} - \text{fees} + \text{sells}$, computed trade by trade with a window function (\texttt{SUM \ldots\ OVER (PARTITION BY portfolio\_id ORDER BY trade\_date, trade\_id)}). & PASS \\
+\bottomrule
+\end{tabularx}
+\caption{Validation checks.}
+\end{table}
+
+Check~5 tests the cash balance after every trade, not only at the end. Its output
+(Figure~\ref{fig:cash}) shows that some portfolios came close to being fully invested (Income Core's
+lowest balance was \$0.23), because the simulation keeps buying until cash runs low. No balance
+ever went below zero.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/ss7.png}
+\caption{Check 5: lowest and ending cash balance for each portfolio.}
+\label{fig:cash}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/ss8.png}
+\caption{Validation scoreboard: all five checks pass.}
+\label{fig:scoreboard}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[height=0.45\textheight]{figures/ss9.png}
+\caption{Final row counts for every table.}
+\label{fig:counts}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Issues Encountered and Resolutions}
+% ---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{LL}
+\toprule
+\textbf{Issue} & \textbf{Resolution} \\
+\midrule
+About half of the tickers came back empty from yfinance, reported as ``possibly delisted''. The real cause was Yahoo timing out on parallel downloads. &
+The loader now downloads one ticker at a time, retries empty tickers up to three times, and stops with an error if any ticker still has no data, instead of finishing with missing prices. \\
+A rolling ``last two years'' window would give each team member different data. &
+The window is fixed at 2024-11-01 to 2026-10-31. \\
+Yahoo recalculates \texttt{adj\_close} after each dividend, so it can differ slightly between download dates. &
+Trades and validation use \texttt{close\_price}, which does not change. \\
+In PostgreSQL, \texttt{\textquotesingle NaN\textquotesingle::numeric > 0} is true, so a \texttt{> 0} filter alone would let \texttt{NaN} prices through. &
+The transform excludes \texttt{NaN} explicitly in addition to the \texttt{> 0} test. \\
+Volume can arrive as text such as \texttt{\textquotesingle 65276700.0\textquotesingle}, which cannot be cast directly to \texttt{BIGINT}. &
+Volume is cast through \texttt{NUMERIC} first. \\
+\bottomrule
+\end{tabularx}
+\caption{Problems found during Update 2 and how we fixed them.}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Next Steps (Project Update 3)}
+% ---------------------------------------------------------------------
+
+With clean prices, trades and holdings in place, Update~3 will build the reports planned in
+Update~1:
+
+\begin{itemize}
+  \item \textbf{Daily:} a portfolio valuation view (market value and unrealized gain/loss per
+        position) combining \texttt{holdings} with the latest \texttt{daily\_prices}, and a trade
+        blotter view on \texttt{trades}.
+  \item \textbf{Weekly:} a function returning sector weights for each portfolio.
+  \item \textbf{Monthly:} a function and monthly performance view comparing each portfolio's
+        return with SPY.
+  \item \textbf{Yearly:} an annual client performance summary built on the monthly view.
+  \item \textbf{Access control:} database roles so that analysts, managers and clients each see
+        only the data appropriate to their role.
+\end{itemize}
+
+\end{document}

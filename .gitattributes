@@ -1,0 +1,5 @@
+# Normalize line endings; shell scripts must keep LF or bash fails on Windows checkouts
+* text=auto
+*.sh text eol=lf
+*.png binary
+*.pdf binary
