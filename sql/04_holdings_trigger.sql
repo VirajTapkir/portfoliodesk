@@ -15,6 +15,11 @@ SET search_path TO portfoliodesk;
 CREATE OR REPLACE FUNCTION trg_update_holdings()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+-- SECURITY DEFINER (Update 3): the trigger runs with its owner's rights,
+-- so an analyst can INSERT trades without being allowed to edit holdings
+-- directly. search_path is fixed, as recommended for SECURITY DEFINER.
+SECURITY DEFINER
+SET search_path = portfoliodesk
 AS $$
 DECLARE
     v_held_qty  NUMERIC;   -- quantity currently held (used for SELLs)

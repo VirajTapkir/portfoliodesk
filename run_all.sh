@@ -52,13 +52,19 @@ if ! "$PSQL" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$PGDAT
     "$PSQL" -d postgres -q -c "CREATE DATABASE $PGDATABASE"
 fi
 
-# --- 1-6. build everything in order -----------------------------------
+# --- 1-11. build everything in order ----------------------------------
 run_sql sql/01_schema.sql            # drop + recreate all tables
 run_sql sql/02_reference_data.sql    # sectors, 30 stocks, SPY
 run_py  python/load_prices.py        # yfinance -> stg_prices -> daily_prices (runs 03_transform_prices.sql)
 run_sql sql/04_holdings_trigger.sql  # trigger + its BEGIN/ROLLBACK tests
 run_py  python/simulate_trades.py    # employees, clients, portfolios, trades (trigger fills holdings)
 run_sql sql/05_validation.sql        # data checks, ends with a PASS/FAIL scoreboard
+# Update 3: reports, roles and report checks
+run_sql sql/06_daily_views.sql       # valuation, portfolio summary, trade blotter
+run_sql sql/07_sector_exposure.sql   # weekly sector exposure function
+run_sql sql/08_performance.sql       # monthly performance (materialized view) + yearly summary
+run_sql sql/09_roles.sql             # roles, client views, BEGIN/ROLLBACK role tests
+run_sql sql/10_report_checks.sql     # report checks, ends with a PASS/FAIL scoreboard
 
 # --- final row counts --------------------------------------------------
 echo
@@ -73,6 +79,7 @@ UNION ALL SELECT 'employees',    COUNT(*) FROM employees
 UNION ALL SELECT 'clients',      COUNT(*) FROM clients
 UNION ALL SELECT 'portfolios',   COUNT(*) FROM portfolios
 UNION ALL SELECT 'trades',       COUNT(*) FROM trades
-UNION ALL SELECT 'holdings',     COUNT(*) FROM holdings;"
+UNION ALL SELECT 'holdings',     COUNT(*) FROM holdings
+UNION ALL SELECT 'mv_monthly_performance', COUNT(*) FROM mv_monthly_performance;"
 
 echo "Done."
