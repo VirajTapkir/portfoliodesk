@@ -20,13 +20,6 @@
 \renewcommand{\floatpagefraction}{0.8}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 
-% \shot{file}{size}: include figures/<file>, or a placeholder box if the
-% screenshot has not been saved yet
-\newcommand{\shot}[2]{%
-  \IfFileExists{figures/#1}%
-    {\includegraphics[#2]{figures/#1}}%
-    {\fbox{\parbox[c][1.2in][c]{0.8\textwidth}{\centering Screenshot pending: figures/#1}}}}
-
 \begin{document}
 
 % ---------------------------------------------------------------------
@@ -100,7 +93,7 @@ Update~2.
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-1.png}{height=0.45\textheight}
+\includegraphics[height=0.45\textheight]{figures/u3-1.png}
 \caption{pgAdmin Object Explorer: the new views, the materialized view and the functions.}
 \label{fig:tree}
 \end{figure}
@@ -158,14 +151,14 @@ net cash impact (negative for buys, positive for sells).
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-2.png}{width=\textwidth}
+\includegraphics[trim={0.0bp 41.2bp 162.0bp 265.9bp},clip,width=\textwidth]{figures/u3-2.png}
 \caption{\texttt{v\_portfolio\_valuation} for Tech Growth: positions with unrealized gain/loss and weights.}
 \label{fig:valuation}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-3.png}{width=\textwidth}
+\includegraphics[trim={0.0bp 46.1bp 66.0bp 0.0bp},clip,width=\textwidth]{figures/u3-3.png}
 \caption{\texttt{v\_trade\_blotter}: the ten most recent trades.}
 \label{fig:blotter}
 \end{figure}
@@ -207,7 +200,7 @@ largest losers are ORCL ($-25\%$) and NKE ($-28\%$) (Figure~\ref{fig:valuation})
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-4.png}{width=0.9\textwidth}
+\includegraphics[trim={0.0bp 54.8bp 259.5bp 232.5bp},clip,width=0.8\textwidth]{figures/u3-4.png}
 \caption{Weekly sector exposure: Tech Growth's technology weight over the last eight Fridays.}
 \label{fig:sector}
 \end{figure}
@@ -272,8 +265,10 @@ holds 40\% of its value in cash.
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-5.png}{width=0.95\textwidth}
-\caption{\texttt{fn\_monthly\_performance(5)}: Tech Growth's monthly return vs.\ SPY.}
+\includegraphics[trim={0.0bp 476.6bp 351.8bp 143.6bp},clip,width=0.72\textwidth]{figures/u3-5.png}\\[-1pt]
+\includegraphics[trim={0.0bp 22.9bp 351.8bp 219.4bp},clip,width=0.72\textwidth]{figures/u3-5.png}
+\caption{\texttt{fn\_monthly\_performance(5)}: Tech Growth's monthly return vs.\ SPY, one row per
+month from November 2024 (row 1) to October 2026 (row 24).}
 \label{fig:monthly}
 \end{figure}
 
@@ -322,7 +317,8 @@ started in different months.}
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-6.png}{width=\textwidth}
+\includegraphics[trim={0.0bp 364.1bp 92.2bp 243.8bp},clip,width=\textwidth]{figures/u3-6.png}\\[-1pt]
+\includegraphics[trim={0.0bp 64.1bp 92.2bp 288.8bp},clip,width=\textwidth]{figures/u3-6.png}
 \caption{\texttt{v\_client\_yearly\_summary}, all 14 client-years.}
 \label{fig:yearly}
 \end{figure}
@@ -376,16 +372,20 @@ portfolios (Figure~\ref{fig:client}).
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-7.png}{width=\textwidth}
+\includegraphics[trim={0.0bp 110.2bp 327.4bp 331.9bp},clip,width=0.75\textwidth]{figures/u3-7.png}
 \caption{Role tests: each action is allowed or denied as designed.}
 \label{fig:roletests}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-8.png}{width=0.9\textwidth}
-\caption{\texttt{v\_my\_portfolios} as \texttt{pd\_client\_2} and \texttt{pd\_client\_3}: each
-client sees only its own portfolios.}
+\includegraphics[trim={0.0bp 494.2bp 240.8bp 91.9bp},clip,scale=0.6]{figures/u3-8a.png}\\[-1pt]
+\includegraphics[trim={0.0bp 243.0bp 240.8bp 296.2bp},clip,scale=0.6]{figures/u3-8a.png}\\[10pt]
+\includegraphics[trim={0.0bp 464.2bp 245.2bp 90.0bp},clip,scale=0.6]{figures/u3-8b.png}\\[-1pt]
+\includegraphics[trim={0.0bp 243.0bp 245.2bp 296.2bp},clip,scale=0.6]{figures/u3-8b.png}
+\caption{The same query on \texttt{v\_my\_portfolios}, run as \texttt{pd\_client\_2} (top) and
+\texttt{pd\_client\_3} (bottom): each client sees only its own portfolios. Both tests end with
+\texttt{ROLLBACK}.}
 \label{fig:client}
 \end{figure}
 
@@ -417,7 +417,7 @@ two disagree. All seven checks pass (Figure~\ref{fig:checks}).
 
 \begin{figure}[!htbp]
 \centering
-\shot{u3-9.png}{width=0.85\textwidth}
+\includegraphics[trim={0.0bp 153.8bp 380.2bp 90.0bp},clip,width=0.7\textwidth]{figures/u3-9.png}
 \caption{Report checks scoreboard: all seven checks pass.}
 \label{fig:checks}
 \end{figure}
